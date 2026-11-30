@@ -252,3 +252,31 @@ def test_run_cli_exposes_rope_backend_and_mesh_flags():
     assert "--rope-backend" in help_text
     assert "--local-mesh-config" in help_text
     assert "--pad-sizes" in help_text
+
+
+def test_cuda_timer_waits_for_work_and_excludes_warmup(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from benchmarks.rope_benchmark import bench_cuda
+
+    calls = []
+
+    class Event:
+        def __init__(self, *, enable_timing):
+            assert enable_timing
+
+        def record(self):
+            calls.append(("record", self))
+
+        def synchronize(self):
+            calls.append(("wait", self))
+
+        def elapsed_time(self, end):
+            assert calls == [
+                "work", ("record", self), "work", "work", ("record", end), ("wait", end),
+            ]
+            return 8.0
+
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=SimpleNamespace(Event=Event)))
+    assert bench_cuda(calls.append, "work", iters=2, warmup=1) == 4.0

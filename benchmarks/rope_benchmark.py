@@ -46,6 +46,21 @@ def bench(fn, *args, warmup: int = 10, iters: int = 100) -> float:
     return (time.perf_counter() - start) * 1000.0 / iters
 
 
+def bench_cuda(fn, *args, iters: int, warmup: int = 10) -> float:
+    import torch
+
+    for _ in range(warmup):
+        fn(*args)
+    start = torch.cuda.Event(enable_timing=True)
+    end = torch.cuda.Event(enable_timing=True)
+    start.record()
+    for _ in range(iters):
+        fn(*args)
+    end.record()
+    end.synchronize()
+    return start.elapsed_time(end) / iters
+
+
 def _to_numpy(value):
     if hasattr(value, "detach"):
         value = value.detach()
@@ -231,11 +246,8 @@ def run_triton_rope_benchmark(
         k_tri, k_ref, rtol=rtol, atol=atol
     )
 
-    torch.cuda.synchronize()
-    old_ms = bench(baseline, q, k, offset, inv_freq, iters=iters)
-    torch.cuda.synchronize()
-    new_ms = bench(triton_path, q, k, offset, inv_freq, iters=iters)
-    torch.cuda.synchronize()
+    old_ms = bench_cuda(baseline, q, k, offset, inv_freq, iters=iters)
+    new_ms = bench_cuda(triton_path, q, k, offset, inv_freq, iters=iters)
     return (
         RopeBenchmarkResult(
             old_ms=old_ms,
